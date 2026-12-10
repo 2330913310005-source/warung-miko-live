@@ -681,7 +681,6 @@ body{display:block}
 #tesSuara{background:#ffd94d;color:#4e2f16;font-size:20px;padding:16px 24px}
 #connPill{pointer-events:auto;cursor:pointer;touch-action:manipulation}
 #suaraPill{background:rgba(0,0,0,.65);color:#fff;font-size:15px;font-weight:800;padding:7px 16px;border-radius:999px}
-#voiceSelect{pointer-events:auto;width:min(92vw,560px);min-height:48px;border:0;border-radius:999px;background:rgba(255,255,255,.92);color:#333;font-size:16px;font-weight:700;padding:10px 18px;touch-action:manipulation;position:relative;z-index:10000}
 #connPill{background:rgba(0,0,0,.65);color:#9be7c4;font-size:14px;font-weight:700;padding:6px 14px;border-radius:999px}
 body.livemode #liveUI{display:none}
 #exitLive{position:fixed;top:10px;right:10px;z-index:201;display:none;background:rgba(0,0,0,.35);color:#fff;border:0;border-radius:999px;padding:8px 14px;font-weight:800}
@@ -988,7 +987,7 @@ body.livemode #exitLive{display:block}
 <div id="selftest"></div>
 </div></div>
 
-<div id="liveUI"><div id="connPill">MQTT: menghubungkan…</div><div id="suaraPill">SUARA: MATI — tap tombol di bawah</div><select id="voiceSelect" aria-label="Pilih suara Miko"><option value="">Suara: otomatis (terbaik)</option></select><button id="tesSuara">TES SUARA MIKO</button><button id="modeLive">▶ MODE LIVE — LAYAR PENUH</button></div><button id="exitLive">✕ KELUAR</button>
+<div id="liveUI"><div id="connPill">MQTT: menghubungkan…</div><div id="suaraPill">SUARA: MATI — tap tombol di bawah</div><button id="tesSuara">TES SUARA MIKO</button><button id="modeLive">▶ MODE LIVE — LAYAR PENUH</button></div><button id="exitLive">✕ KELUAR</button>
 <script>
 'use strict';
 const MENU=[
@@ -1197,26 +1196,17 @@ addEventListener('resize',fitStage);addEventListener('orientationchange',()=>set
 if(window.visualViewport)visualViewport.addEventListener('resize',fitStage);
 fitStage();setTimeout(fitStage,100);setTimeout(fitStage,600);
 function idVoices(){try{return speechSynthesis.getVoices().filter(v=>/^id([-_]|$)/i.test(v.lang));}catch(_){return[];}}
-function bestVoice(vs){const score=v=>{let n=0;if(/damayanti/i.test(v.name))n+=40;if(/gadis/i.test(v.name))n+=35;if(/indonesia/i.test(v.name))n+=30;if(/id[-_]ID/i.test(v.lang))n+=10;if(v.localService)n+=5;if(v.default)n+=2;return n;};
+function bestVoice(vs){const score=v=>{let n=0;if(/enhanced/i.test(v.name))n+=100;if(/premium/i.test(v.name))n+=90;if(/damayanti/i.test(v.name))n+=40;if(/gadis/i.test(v.name))n+=35;if(/indonesia/i.test(v.name))n+=30;if(/id[-_]ID/i.test(v.lang))n+=10;if(v.localService)n+=5;if(v.default)n+=2;return n;};
   return vs.slice().sort((a,b)=>score(b)-score(a))[0]||null;}
-function pickVoice(){try{const vs=idVoices();let saved='';try{saved=localStorage.getItem('warungMikoVoice')||'';}catch(_){}
-  if(saved){const m=vs.find(v=>v.name===saved);if(m)return m;}
-  return bestVoice(vs);}catch(_){return null;}}
-function populateVoiceSelect(){const sel=$('voiceSelect');if(!sel)return;let saved='';try{saved=localStorage.getItem('warungMikoVoice')||'';}catch(_){}
-  const vs=idVoices();sel.innerHTML='<option value="">Suara: otomatis (terbaik)</option>';
-  for(const v of vs){const o=document.createElement('option');o.value=v.name;o.textContent='Suara: '+v.name+' ('+v.lang+')';sel.appendChild(o);}
-  sel.value=vs.some(v=>v.name===saved)?saved:'';fitStage();}
-if('speechSynthesis' in window){speechSynthesis.getVoices();speechSynthesis.onvoiceschanged=()=>{speechSynthesis.getVoices();populateVoiceSelect();};}
-populateVoiceSelect();
-$('voiceSelect').addEventListener('change',e=>{try{if(e.target.value)localStorage.setItem('warungMikoVoice',e.target.value);else localStorage.removeItem('warungMikoVoice');}catch(_){}
-  if(soundOn){const v=pickVoice();$('suaraPill').textContent='SUARA: AKTIF'+(v?' • '+v.name+' ('+v.lang+')':'');}});
+function pickVoice(){try{return bestVoice(idVoices());}catch(_){return null;}}
+if('speechSynthesis' in window){speechSynthesis.getVoices();speechSynthesis.onvoiceschanged=()=>{speechSynthesis.getVoices();};}
 /* Ekspresif: ucapan dipecah frasa pendek, jeda antar frasa, pitch/rate bervariasi.
    Frasa = [teks, pitch, rate, jedaMsSetelah]. Pitch dasar tetap natural (1.0). */
 function speakSeqNow(seq){
   if(!('speechSynthesis' in window)||!seq.length){ttsBusy=false;const n=ttsQueue.shift();if(n)speakSeqNow(n);return;}
   const ph=seq[0],rest=seq.slice(1);
   const u=new SpeechSynthesisUtterance(ph[0]);u.lang='id-ID';const v=pickVoice();if(v)u.voice=v;
-  u.pitch=ph[1]!=null?ph[1]:1.0;u.rate=ph[2]!=null?ph[2]:0.98;
+  u.pitch=Math.min(1.2,Math.max(1.0,1.05+((ph[1]!=null?ph[1]:1.15)-1.15)*0.6));u.rate=1.0+((ph[2]!=null?ph[2]:1.0)-1.0)*0.5;
   let advanced=false;
   const next=()=>{if(advanced)return;advanced=true;
     if(rest.length)setTimeout(()=>speakSeqNow(rest),ph[3]!=null?ph[3]:180);
@@ -1225,8 +1215,8 @@ function speakSeqNow(seq){
   ttsBusy=true;speechSynthesis.speak(u);
 }
 function speakSeq(seq){if(!soundOn)return;if(ttsBusy){if(ttsQueue.length<4)ttsQueue.push(seq);}else speakSeqNow(seq);}
-function speakNow(text){speakSeqNow([[text,1.05,0.98,0]]);}
-function speak(text,pitch,rate){speakSeq([[text,pitch!=null?pitch:1.05,rate!=null?rate:0.98,0]]);}
+function speakNow(text){speakSeqNow([[text,1.15,1.0,0]]);}
+function speak(text,pitch,rate){speakSeq([[text,pitch!=null?pitch:1.15,rate!=null?rate:1.0,0]]);}
 /* Bank template acak: 6+ variasi per momen, anti-pengulangan template terakhir.
    Placeholder {nama} {menu}. Tiap template = daftar frasa [teks,pitch,rate,jedaMs].
    Pitch 0.95-1.3, rate 0.92-1.08, jeda 100-300ms. */
