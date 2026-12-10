@@ -1119,7 +1119,7 @@ function addOrder(user,item,now){
 function startNext(now){
   if(current||paused||!queue.length)return;
   current=queue.shift();cookStart=now||Date.now();render();
-  say('Miko masak '+current.item.name+' buat '+current.user+'…','Co-host, temani penonton ngobrol dulu ya!');sfx('sizzle');
+  say('Miko masak '+current.item.name+' buat '+current.user+'…','Co-host, temani penonton ngobrol dulu ya!');sfx('sizzle');setTimeout(()=>{if(current)speakCooking(current.user,current.item.name);},5200);
 }
 function completeCurrent(){
   if(!current)return null;
@@ -1227,33 +1227,125 @@ function speakSeqNow(seq){
 function speakSeq(seq){if(!soundOn)return;if(ttsBusy){if(ttsQueue.length<4)ttsQueue.push(seq);}else speakSeqNow(seq);}
 function speakNow(text){speakSeqNow([[text,1.05,0.98,0]]);}
 function speak(text,pitch,rate){speakSeq([[text,pitch!=null?pitch:1.05,rate!=null?rate:0.98,0]]);}
-function speakOrder(user,menu){speakSeq([
-  ['Wah, pesanan baru!',1.15,1.02,200],
-  [user+' pesan',1.1,1.0,120],
-  [menu+'!',1.1,0.95,220],
-  ['Siap, Miko masakin ya!',1.12,1.0,0]]);}
-function speakDone(user,menu){speakSeq([
-  [menu+' buat '+user+'...',1.08,0.97,250],
-  ['sudah jadi!',1.2,1.02,200],
-  ['Makasih ya, selamat menikmati!',1.05,0.95,0]]);}
-function speakFollow(name){speakSeq([
-  ['Yeay, ada yang follow!',1.18,1.03,200],
-  ['Makasih '+name+'!',1.1,0.98,180],
-  ['Mau pesan menu apa?',1.08,0.98,0]]);}
-function speakGift(name){speakSeq([
-  ['Wah, dapat gift dari '+name+'!',1.18,1.03,220],
-  ['Makasih banyak!',1.12,0.97,0]]);}
-function speakGreeting(){speakSeqNow([
-  ['Halo!',1.15,1.02,180],
-  ['Suara Miko aktif!',1.1,1.0,200],
-  ['Warung Miko sudah buka!',1.12,1.0,0]]);}
-function speakTest(){speakSeq([
-  ['Wah, pesanan baru!',1.15,1.02,200],
-  ['Rifky pesan',1.1,1.0,120],
-  ['Es Kopi Susu!',1.1,0.95,250],
-  ['Es Kopi Susu buat Rifky...',1.08,0.97,250],
-  ['sudah jadi!',1.2,1.02,200],
-  ['Makasih ya, selamat menikmati!',1.05,0.95,0]]);}
+/* Bank template acak: 6+ variasi per momen, anti-pengulangan template terakhir.
+   Placeholder {nama} {menu}. Tiap template = daftar frasa [teks,pitch,rate,jedaMs].
+   Pitch 0.95-1.3, rate 0.92-1.08, jeda 100-300ms. */
+const lastTpl={};
+function pickTpl(key,bank){
+  let i;do{i=Math.floor(Math.random()*bank.length);}while(bank.length>1&&i===lastTpl[key]);
+  lastTpl[key]=i;return bank[i];
+}
+function fillTpl(tpl,nama,menu){
+  return tpl.map(ph=>[ph[0].replace(/\{nama\}/g,nama||'').replace(/\{menu\}/g,menu||''),ph[1],ph[2],ph[3]]);
+}
+const SERUAN=['Yeay!','Asik!','Mantap!','Hore!','Wih!'];
+function maybeSeruan(seq){
+  if(Math.random()<0.30)seq.unshift([SERUAN[Math.floor(Math.random()*SERUAN.length)],1.28,1.06,140]);
+  return seq;
+}
+function speakTpl(key,bank,nama,menu){speakSeq(maybeSeruan(fillTpl(pickTpl(key,bank),nama,menu)));}
+
+const TPL_ORDER=[
+ [['Wah, pesanan baru!',1.22,1.05,160],['{nama} pesan',1.12,1.0,110],['{menu}!',1.18,0.94,200],['Siap, Miko masakin ya!',1.15,1.02,0]],
+ [['Asik, ada yang pesan!',1.25,1.06,150],['{nama},',1.1,1.0,120],['{menu} satu!',1.2,0.95,180],['Masuk antrean ya!',1.12,1.0,0]],
+ [['Wah wah, {nama} datang!',1.24,1.05,160],['Pesanannya',1.05,0.98,110],['{menu}!',1.22,0.94,200],['Ditunggu sebentar ya!',1.1,0.98,0]],
+ [['Ting! Order masuk!',1.26,1.07,140],['Buat {nama},',1.12,1.0,120],['{menu}!',1.18,0.95,190],['Miko catat dulu!',1.14,1.02,0]],
+ [['Halo {nama}!',1.2,1.04,150],['{menu}-nya',1.12,0.97,110],['siap meluncur!',1.24,1.05,170],['Sabar ya, lagi antre!',1.05,0.96,0]],
+ [['Ada pelanggan baru nih!',1.22,1.05,160],['{nama} mau',1.1,1.0,110],['{menu}!',1.2,0.94,200],['Pilihan mantap!',1.26,1.04,0]],
+ [['Dapur bunyi lagi!',1.18,1.03,150],['{nama} pesan {menu}!',1.16,0.98,200],['Oke, gas masak!',1.24,1.06,0]],
+];
+const TPL_COOK=[
+ [['Oke, mulai masak!',1.2,1.04,150],['{menu} buat {nama},',1.1,0.97,130],['ditunggu ya, lagi Miko racik!',1.12,1.0,0]],
+ [['Kompor menyala!',1.22,1.05,140],['{menu}-nya {nama}',1.12,0.97,120],['lagi dimasak nih!',1.16,1.02,0]],
+ [['Siap, apron Miko sudah dipakai!',1.18,1.03,160],['{menu} satu,',1.14,0.98,120],['proses ya {nama}!',1.12,1.0,0]],
+ [['Aduk aduk dulu!',1.24,1.06,140],['{menu} buat {nama}',1.1,0.97,130],['bentar lagi harum!',1.16,1.0,0]],
+ [['Gas, dapur jalan!',1.26,1.07,140],['Pesanan {nama},',1.1,1.0,120],['{menu} dimasak sekarang!',1.18,1.0,0]],
+ [['Tunggu ya {nama}!',1.12,0.98,150],['{menu}-nya',1.14,0.97,110],['lagi Miko bikin spesial!',1.2,1.03,0]],
+];
+const TPL_DONE=[
+ [['Taraa!',1.3,1.06,180],['{menu} buat {nama}',1.12,0.97,140],['sudah jadi!',1.26,1.04,180]],
+ [['Selesai!',1.26,1.05,160],['{nama}, {menu}-nya',1.12,0.98,130],['sudah siap diambil!',1.2,1.02,0]],
+ [['Ding ding ding!',1.28,1.07,150],['{menu} pesanan {nama}',1.12,0.97,140],['matang sempurna!',1.22,1.02,0]],
+ [['Nah, ini dia!',1.2,1.03,160],['{menu} buat {nama}...',1.08,0.95,220],['jadi juga!',1.26,1.05,0]],
+ [['Hidangan datang!',1.24,1.05,160],['{nama},',1.12,1.0,120],['{menu}-nya masih hangat!',1.16,0.98,0]],
+ [['Berhasil!',1.26,1.05,150],['{menu} untuk {nama}',1.12,0.97,140],['sudah di meja!',1.2,1.02,0]],
+];
+const TPL_THANKS=[
+ [['Makasih ya, selamat menikmati!',1.1,0.95,0]],
+ [['Selamat makan, jangan lupa senyum!',1.14,0.97,0]],
+ [['Terima kasih sudah mampir, {nama}!',1.12,0.96,0]],
+ [['Semoga kenyang dan happy ya!',1.18,1.0,0]],
+ [['Ditunggu pesanan berikutnya!',1.14,0.98,0]],
+ [['Miko senang masakin kamu!',1.16,0.98,0]],
+ [['Awas ketagihan ya, {nama}!',1.2,1.02,0]],
+];
+const TPL_FOLLOW=[
+ [['Yeay, ada yang follow!',1.26,1.06,160],['Makasih {nama}!',1.14,0.98,150],['Mau pesan menu apa?',1.1,0.98,0]],
+ [['Halo {nama}, selamat datang!',1.2,1.03,160],['Makasih sudah follow!',1.14,0.98,150],['Lihat menunya yuk!',1.16,1.0,0]],
+ [['Asik, keluarga warung nambah!',1.24,1.05,160],['Halo {nama}!',1.16,1.0,140],['Pesan apa hari ini?',1.1,0.98,0]],
+ [['Wah, {nama} mampir!',1.22,1.04,150],['Duduk dulu, santai!',1.1,0.97,150],['Miko bikinkan apa?',1.14,1.0,0]],
+ [['Follow baru, semangat baru!',1.24,1.05,160],['Makasih banyak {nama}!',1.16,0.99,150],['Jangan lupa pesan ya!',1.12,1.0,0]],
+ [['Selamat datang di Warung Miko, {nama}!',1.18,1.02,170],['Menu favorit Miko banyak nih!',1.14,1.0,0]],
+];
+const TPL_GIFT=[
+ [['Wah, dapat gift dari {nama}!',1.26,1.06,170],['Makasih banyak!',1.18,1.0,140],['Miko makin semangat!',1.22,1.04,0]],
+ [['{nama} baik banget!',1.22,1.04,150],['Gift-nya Miko terima!',1.16,1.0,150],['Terima kasih ya!',1.12,0.97,0]],
+ [['Hore, ada gift!',1.28,1.07,150],['Dari {nama} nih!',1.16,1.0,140],['Makasih, makasih!',1.2,1.02,0]],
+ [['Dapur Miko dapat kejutan!',1.22,1.04,160],['Gift dari {nama}!',1.18,1.01,150],['Semoga rezekinya lancar!',1.1,0.96,0]],
+ [['Wah wah wah!',1.26,1.06,140],['{nama} kirim gift!',1.18,1.02,150],['Miko terharu nih!',1.08,0.95,0]],
+ [['Gift masuk, hati senang!',1.24,1.05,160],['Makasih {nama}!',1.16,1.0,140],['Masak makin ngebut!',1.22,1.05,0]],
+];
+const TPL_GREET=[
+ [['Halo halo!',1.24,1.05,160],['Warung Miko sudah buka!',1.2,1.03,170],['Ketik menu di komentar ya!',1.14,1.0,0]],
+ [['Selamat datang di Warung Miko!',1.2,1.03,170],['Miko siap masak buat kalian!',1.18,1.02,160],['Pesan apa hari ini?',1.12,0.99,0]],
+ [['Warung buka, kompor menyala!',1.24,1.05,160],['Halo semuanya!',1.18,1.02,150],['Ayo pesan menu favoritmu!',1.16,1.01,0]],
+ [['Hai hai, Miko di sini!',1.26,1.06,150],['Dapur sudah wangi nih!',1.14,1.0,160],['Siapa yang mau pesan duluan?',1.16,1.01,0]],
+ [['Salam hangat dari Warung Miko!',1.16,1.0,170],['Miko host kalian malam ini!',1.18,1.02,160],['Komentar menu, langsung dimasak!',1.2,1.03,0]],
+ [['Buka buka, warungnya buka!',1.26,1.07,150],['Selamat datang semuanya!',1.18,1.02,160],['Jangan malu-malu, pesan yuk!',1.16,1.01,0]],
+];
+const TPL_FULL=[
+ [['Waduh, antrean lagi penuh!',1.2,1.03,170],['{nama}, tunggu sebentar ya!',1.1,0.97,150],['Miko masak satu-satu biar enak!',1.12,0.99,0]],
+ [['Warung lagi ramai nih!',1.24,1.05,160],['Sabar ya {nama},',1.08,0.96,140],['sebentar lagi giliranmu!',1.16,1.0,0]],
+ [['Antreannya panjang, tapi seru!',1.2,1.03,170],['{nama} jangan pergi dulu ya!',1.12,0.98,0]],
+ [['Dapur lagi ngebut!',1.26,1.06,150],['Tunggu antrean agak longgar ya, {nama}!',1.1,0.97,0]],
+ [['Rame banget malam ini!',1.24,1.05,160],['{nama}, pesan lagi sebentar lagi ya!',1.12,0.98,0]],
+ [['Satu-satu ya, biar mantap!',1.16,1.0,160],['Antrean penuh, {nama} sabar dulu!',1.1,0.97,0]],
+];
+const TPL_QUIET=[
+ [['Sepi nih, siapa mau pesan?',1.14,0.99,170],['Menu Miko lagi fresh semua!',1.16,1.01,0]],
+ [['Halo, ada yang lapar?',1.18,1.01,160],['Ketik menu di komentar, langsung Miko masak!',1.16,1.02,0]],
+ [['Kompor Miko nganggur nih!',1.16,1.0,160],['Ayo, pesanan pertama malam ini?',1.18,1.02,0]],
+ [['Warung masih buka ya!',1.16,1.0,160],['Yang baru datang, lihat menunya yuk!',1.14,1.0,0]],
+ [['Miko tunggu pesananmu!',1.14,0.99,160],['Indomie, kopi, ayam geprek, semua ada!',1.16,1.02,0]],
+ [['Jangan cuma nonton, pesan dong!',1.2,1.03,160],['Namamu bakal Miko panggil!',1.18,1.02,0]],
+];
+function speakOrder(user,menu){lastActivityAt=Date.now();speakTpl('order',TPL_ORDER,user,menu);}
+function speakCooking(user,menu){speakTpl('cook',TPL_COOK,user,menu);}
+function speakDone(user,menu){
+  lastActivityAt=Date.now();
+  const seq=maybeSeruan(fillTpl(pickTpl('done',TPL_DONE),user,menu));
+  const th=fillTpl(pickTpl('thanks',TPL_THANKS),user,menu);
+  th[0][3]=0;seq[seq.length-1][3]=200;
+  speakSeq(seq.concat(th));
+}
+function speakFollow(name){lastActivityAt=Date.now();speakTpl('follow',TPL_FOLLOW,name,'');}
+function speakGift(name){lastActivityAt=Date.now();speakTpl('gift',TPL_GIFT,name,'');}
+function speakFull(name){speakTpl('full',TPL_FULL,name,'');}
+function speakQuiet(){speakTpl('quiet',TPL_QUIET,'','');}
+let lastActivityAt=Date.now();
+setInterval(()=>{ /* ajakan saat sepi: hanya mode live, suara aktif, antrean kosong */
+  if(!soundOn||!document.body.classList.contains('livemode'))return;
+  if(current||queue.length||ttsBusy)return;
+  if(Date.now()-lastActivityAt>90000){lastActivityAt=Date.now();speakQuiet();}
+},15000);
+function speakGreeting(){
+  const seq=fillTpl(pickTpl('greet',TPL_GREET),'','');
+  speakSeqNow([['Halo!',1.24,1.05,150],['Suara Miko aktif!',1.16,1.02,200]].concat(seq));
+}
+function speakTest(){
+  speakOrder('Rifky','Es Kopi Susu');
+  setTimeout(()=>speakDone('Rifky','Es Kopi Susu'),4500);
+}
 setInterval(()=>{try{if(speechSynthesis.paused)speechSynthesis.resume();}catch(_){}},5000);
 function tone(f,t0,d,type,g){if(!AC)return;const o=AC.createOscillator(),gn=AC.createGain();o.type=type||'sine';o.frequency.value=f;gn.gain.setValueAtTime(g||.18,AC.currentTime+t0);gn.gain.exponentialRampToValueAtTime(.001,AC.currentTime+t0+d);o.connect(gn).connect(AC.destination);o.start(AC.currentTime+t0);o.stop(AC.currentTime+t0+d+.02);}
 function sfx(name){if(!soundOn||!AC)return;
@@ -1283,7 +1375,7 @@ document.addEventListener('fullscreenchange',fitStage);
 const params=new URLSearchParams(location.search);
 function handleEvent(m){
   if(m.type==='order'){const item=parseOrder(m.menu);if(item){const r=addOrder(m.name||'anon',item);
-    if(!r.ok&&r.reason==='full')say('Antrean lagi penuh nih!','Tunggu sebentar ya, Miko masak satu-satu biar enak.');
+    if(!r.ok&&r.reason==='full')say('Antrean lagi penuh nih!','Tunggu sebentar ya, Miko masak satu-satu biar enak.');if(!r.ok&&r.reason==='full')speakFull(sanitize(m.name));
     if(!r.ok&&r.reason==='active')say(sanitize(m.name)+', pesananmu masih dimasak.','Satu pesanan dulu ya, nanti pesan lagi.');}}
   else if(m.type==='follow'){sfx('pop');say('Selamat datang, '+sanitize(m.name)+'!','Terima kasih sudah follow. Mau pesan menu apa?');speakFollow(sanitize(m.name));}
   else if(m.type==='gift'){sfx('pop');say('Wah, ada menu spesial dari dapur buat '+sanitize(m.name)+'!','Terima kasih banyak ya, Miko senang sekali.');speakGift(sanitize(m.name));}
