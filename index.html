@@ -1112,7 +1112,7 @@ function addOrder(user,item,now){
   if(queue.length>=MAX_QUEUE)return{ok:false,reason:'full'};
   queue.push({user,item});lastOrderAt[user]=now;render();
   say('Siap, '+user+'! '+item.name+' masuk antrean.','Miko masakkan sebentar ya, jangan ke mana-mana.');
-  feed(user+' pesan '+item.name);sfx('ding');speak('Pesanan baru! '+user+' pesan '+item.name+'!');
+  feed(user+' pesan '+item.name);sfx('ding');speakOrder(user,item.name);
   startNext(now);
   return{ok:true};
 }
@@ -1128,7 +1128,7 @@ function completeCurrent(){
   showReceipt(done);exitCustomer(done.user);
   document.body.classList.add('happy');setTimeout(()=>document.body.classList.remove('happy'),1400);
   say(done.user+', '+done.item.name+'-nya sudah jadi!','Silakan diambil, terima kasih sudah mampir ke Warung Miko.');
-  feed('Selesai: '+done.item.name+' untuk '+done.user);sfx('chaching');speak(done.item.name+' buat '+done.user+' sudah jadi!');
+  feed('Selesai: '+done.item.name+' untuk '+done.user);sfx('chaching');speakDone(done.user,done.item.name);
   render();startNext();
   return done;
 }
@@ -1210,13 +1210,50 @@ if('speechSynthesis' in window){speechSynthesis.getVoices();speechSynthesis.onvo
 populateVoiceSelect();
 $('voiceSelect').addEventListener('change',e=>{try{if(e.target.value)localStorage.setItem('warungMikoVoice',e.target.value);else localStorage.removeItem('warungMikoVoice');}catch(_){}
   if(soundOn){const v=pickVoice();$('suaraPill').textContent='SUARA: AKTIF'+(v?' • '+v.name+' ('+v.lang+')':'');}});
-function speakNow(text){
-  if(!('speechSynthesis' in window))return;
-  const u=new SpeechSynthesisUtterance(text);u.lang='id-ID';const v=pickVoice();if(v)u.voice=v;u.rate=0.98;u.pitch=1.0;
-  u.onend=u.onerror=()=>{ttsBusy=false;const n=ttsQueue.shift();if(n)speakNow(n);};
+/* Ekspresif: ucapan dipecah frasa pendek, jeda antar frasa, pitch/rate bervariasi.
+   Frasa = [teks, pitch, rate, jedaMsSetelah]. Pitch dasar tetap natural (1.0). */
+function speakSeqNow(seq){
+  if(!('speechSynthesis' in window)||!seq.length){ttsBusy=false;const n=ttsQueue.shift();if(n)speakSeqNow(n);return;}
+  const ph=seq[0],rest=seq.slice(1);
+  const u=new SpeechSynthesisUtterance(ph[0]);u.lang='id-ID';const v=pickVoice();if(v)u.voice=v;
+  u.pitch=ph[1]!=null?ph[1]:1.0;u.rate=ph[2]!=null?ph[2]:0.98;
+  let advanced=false;
+  const next=()=>{if(advanced)return;advanced=true;
+    if(rest.length)setTimeout(()=>speakSeqNow(rest),ph[3]!=null?ph[3]:180);
+    else{ttsBusy=false;const n=ttsQueue.shift();if(n)speakSeqNow(n);}};
+  u.onend=u.onerror=next;
   ttsBusy=true;speechSynthesis.speak(u);
 }
-function speak(text){if(!soundOn)return;if(ttsBusy){if(ttsQueue.length<4)ttsQueue.push(text);}else speakNow(text);}
+function speakSeq(seq){if(!soundOn)return;if(ttsBusy){if(ttsQueue.length<4)ttsQueue.push(seq);}else speakSeqNow(seq);}
+function speakNow(text){speakSeqNow([[text,1.05,0.98,0]]);}
+function speak(text,pitch,rate){speakSeq([[text,pitch!=null?pitch:1.05,rate!=null?rate:0.98,0]]);}
+function speakOrder(user,menu){speakSeq([
+  ['Wah, pesanan baru!',1.15,1.02,200],
+  [user+' pesan',1.1,1.0,120],
+  [menu+'!',1.1,0.95,220],
+  ['Siap, Miko masakin ya!',1.12,1.0,0]]);}
+function speakDone(user,menu){speakSeq([
+  [menu+' buat '+user+'...',1.08,0.97,250],
+  ['sudah jadi!',1.2,1.02,200],
+  ['Makasih ya, selamat menikmati!',1.05,0.95,0]]);}
+function speakFollow(name){speakSeq([
+  ['Yeay, ada yang follow!',1.18,1.03,200],
+  ['Makasih '+name+'!',1.1,0.98,180],
+  ['Mau pesan menu apa?',1.08,0.98,0]]);}
+function speakGift(name){speakSeq([
+  ['Wah, dapat gift dari '+name+'!',1.18,1.03,220],
+  ['Makasih banyak!',1.12,0.97,0]]);}
+function speakGreeting(){speakSeqNow([
+  ['Halo!',1.15,1.02,180],
+  ['Suara Miko aktif!',1.1,1.0,200],
+  ['Warung Miko sudah buka!',1.12,1.0,0]]);}
+function speakTest(){speakSeq([
+  ['Wah, pesanan baru!',1.15,1.02,200],
+  ['Rifky pesan',1.1,1.0,120],
+  ['Es Kopi Susu!',1.1,0.95,250],
+  ['Es Kopi Susu buat Rifky...',1.08,0.97,250],
+  ['sudah jadi!',1.2,1.02,200],
+  ['Makasih ya, selamat menikmati!',1.05,0.95,0]]);}
 setInterval(()=>{try{if(speechSynthesis.paused)speechSynthesis.resume();}catch(_){}},5000);
 function tone(f,t0,d,type,g){if(!AC)return;const o=AC.createOscillator(),gn=AC.createGain();o.type=type||'sine';o.frequency.value=f;gn.gain.setValueAtTime(g||.18,AC.currentTime+t0);gn.gain.exponentialRampToValueAtTime(.001,AC.currentTime+t0+d);o.connect(gn).connect(AC.destination);o.start(AC.currentTime+t0);o.stop(AC.currentTime+t0+d+.02);}
 function sfx(name){if(!soundOn||!AC)return;
@@ -1230,11 +1267,11 @@ function unlockSound(greeting){
   if(AC&&AC.state==='suspended')AC.resume();
   const first=!soundOn;soundOn=true;
   const v=pickVoice();$('suaraPill').textContent='SUARA: AKTIF'+(v?' • '+v.name+' ('+v.lang+')':'');
-  if(first&&greeting)speakNow(greeting); /* synchronous in tap handler: iOS requirement */
+  if(first&&greeting)greeting(); /* synchronous in tap handler: iOS requirement */
 }
-$('tesSuara').addEventListener('click',()=>{const wasOn=soundOn;unlockSound('Halo! Suara Miko aktif! Pesanan baru! Rifky pesan Es Kopi Susu. Es Kopi Susu buat Rifky sudah jadi!');if(wasOn)speakNow('Pesanan baru! Rifky pesan Es Kopi Susu. Es Kopi Susu buat Rifky sudah jadi!');sfx('ding');});
+$('tesSuara').addEventListener('click',()=>{const wasOn=soundOn;unlockSound(()=>{speakSeqNow([['Halo!',1.15,1.02,180],['Suara Miko aktif!',1.1,1.0,220]]);speakTest();});if(wasOn)speakTest();sfx('ding');});
 $('modeLive').addEventListener('click',()=>{
-  unlockSound('Halo! Suara Miko aktif! Warung Miko sudah buka!');
+  unlockSound(speakGreeting);
   document.body.classList.add('livemode');fitStage();
   const el=document.documentElement;
   try{const r=el.requestFullscreen?el.requestFullscreen():(el.webkitRequestFullscreen&&el.webkitRequestFullscreen());if(r&&r.catch)r.catch(()=>{});}catch(_){}
@@ -1248,8 +1285,8 @@ function handleEvent(m){
   if(m.type==='order'){const item=parseOrder(m.menu);if(item){const r=addOrder(m.name||'anon',item);
     if(!r.ok&&r.reason==='full')say('Antrean lagi penuh nih!','Tunggu sebentar ya, Miko masak satu-satu biar enak.');
     if(!r.ok&&r.reason==='active')say(sanitize(m.name)+', pesananmu masih dimasak.','Satu pesanan dulu ya, nanti pesan lagi.');}}
-  else if(m.type==='follow'){sfx('pop');say('Selamat datang, '+sanitize(m.name)+'!','Terima kasih sudah follow. Mau pesan menu apa?');speak('Selamat datang, '+sanitize(m.name)+'!');}
-  else if(m.type==='gift'){sfx('pop');say('Wah, ada menu spesial dari dapur buat '+sanitize(m.name)+'!','Terima kasih banyak ya, Miko senang sekali.');speak('Terima kasih gift-nya, '+sanitize(m.name)+'!');}
+  else if(m.type==='follow'){sfx('pop');say('Selamat datang, '+sanitize(m.name)+'!','Terima kasih sudah follow. Mau pesan menu apa?');speakFollow(sanitize(m.name));}
+  else if(m.type==='gift'){sfx('pop');say('Wah, ada menu spesial dari dapur buat '+sanitize(m.name)+'!','Terima kasih banyak ya, Miko senang sekali.');speakGift(sanitize(m.name));}
   else if(m.type==='reset'){resetAll();}
 }
 const TOPIC='warung-miko-rifky-7f3a/orders';
