@@ -1205,7 +1205,7 @@ if('speechSynthesis' in window){speechSynthesis.getVoices();speechSynthesis.onvo
 const EDGE_TOKEN="6A5AA1D4EAFF4E9FB37E23D68491D6F4";
 const EDGE_VOICE='id-ID-GadisNeural';
 const ttsCache=new Map();
-let ttsMode='ONLINE';let ttsFail='';
+let ttsMode='ONLINE';let ttsFail='';let onlineDeadUntil=0;let sharedAudio=null;
 function setSuaraPill(){const v=pickVoice();$('suaraPill').textContent='SUARA: '+(soundOn?ttsMode:'MATI')+(ttsMode==='BAWAAN'&&v?' • '+v.name:'')+(ttsMode==='ONLINE'?' • Gadis':'')+(ttsMode==='BAWAAN'&&ttsFail?' ('+ttsFail+')':'');}
 const _K=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
 const _KBLK=_K.slice();_KBLK[14]=0xc9dc06a7;
@@ -1319,12 +1319,13 @@ function edgeId(){return [...crypto.getRandomValues(new Uint8Array(16))].map(b=>
 function xmlEsc(t){return t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 async function edgeTTS(text){
   if(ttsCache.has(text))return ttsCache.get(text);
+  if(Date.now()<onlineDeadUntil)throw new Error(ttsFail||'online-mati');
   const gec=secMsGec();
   const url='wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken='+EDGE_TOKEN+'&ConnectionId='+edgeId()+'&Sec-MS-GEC='+gec+'&Sec-MS-GEC-Version=2-143.0.3650.75';
   const blob=await new Promise((resolve,reject)=>{
     const ws=new WebSocket(url);ws.binaryType='arraybuffer';
     const chunks=[];let settled=false;
-    const timer=setTimeout(()=>{if(!settled){settled=true;try{ws.close();}catch(_){}reject(new Error('timeout'));}},4000);
+    const timer=setTimeout(()=>{if(!settled){settled=true;try{ws.close();}catch(_){}reject(new Error('timeout'));}},2500);
     const fail=e=>{if(!settled){settled=true;clearTimeout(timer);try{ws.close();}catch(_){}reject(e||new Error('ws'));}};
     ws.onerror=()=>fail(new Error('error'));
     ws.onclose=ev=>{if(!settled){if(chunks.length){settled=true;clearTimeout(timer);resolve(new Blob(chunks,{type:'audio/mpeg'}));}else fail(new Error('close '+(ev&&ev.code?ev.code:'?')));}};
@@ -1358,10 +1359,15 @@ async function edgeTTS(text){
 }
 function playBlob(url){
   return new Promise(resolve=>{
-    const a=new Audio(url);
-    a.onended=()=>resolve(true);
-    a.onerror=()=>resolve(false);
-    a.play().then(()=>{}).catch(()=>resolve(false));
+    let done=false;
+    const a=sharedAudio||new Audio();
+    const finish=ok=>{if(done)return;done=true;clearTimeout(wd);a.onended=a.onerror=null;resolve(ok);};
+    const wd=setTimeout(()=>{try{a.pause();}catch(_){}finish(false);},15000);
+    a.onended=()=>finish(true);
+    a.onerror=()=>finish(false);
+    try{a.src=url;a.load();}catch(_){finish(false);return;}
+    const pr=a.play();
+    if(pr&&pr.catch)pr.catch(()=>finish(false));
   });
 }
 function localSpeak(ph){
@@ -1370,7 +1376,11 @@ function localSpeak(ph){
     const u=new SpeechSynthesisUtterance(ph[0]);u.lang='id-ID';const v=pickVoice();if(v)u.voice=v;
     u.pitch=Math.min(1.2,Math.max(1.0,1.05+((ph[1]!=null?ph[1]:1.15)-1.15)*0.6));
     u.rate=1.0+((ph[2]!=null?ph[2]:1.0)-1.0)*0.5;
-    u.onend=u.onerror=()=>resolve();
+    let done=false;
+    const finish=()=>{if(done)return;done=true;clearTimeout(wd);resolve();};
+    const wd=setTimeout(()=>{try{speechSynthesis.cancel();}catch(_){}finish();},Math.max(4000,ph[0].length*220));
+    u.onend=u.onerror=finish;
+    try{speechSynthesis.resume();}catch(_){}
     speechSynthesis.speak(u);
   });
 }
@@ -1378,16 +1388,23 @@ async function speakSeqNow(seq){
   if(!seq.length){ttsBusy=false;const n=ttsQueue.shift();if(n)speakSeqNow(n);return;}
   ttsBusy=true;
   const ph=seq[0],rest=seq.slice(1);
-  let ok=false;
-  try{
-    const url=await edgeTTS(ph[0]);
-    ttsFail='';if(ttsMode!=='ONLINE'){ttsMode='ONLINE';}setSuaraPill();
-    ok=await playBlob(url);
-  }catch(e){ok=false;ttsFail=(e&&e.message)||'error';}
-  if(!ok){
-    if(!ttsFail)ttsFail='play';ttsMode='BAWAAN';setSuaraPill();
-    await localSpeak(ph);
-  }
+  const work=(async()=>{
+    let ok=false;
+    if(Date.now()>=onlineDeadUntil||ttsCache.has(ph[0])){
+      try{
+        const url=await edgeTTS(ph[0]);
+        ok=await playBlob(url);
+        if(ok){ttsFail='';ttsMode='ONLINE';setSuaraPill();}
+        else throw new Error('play');
+      }catch(e){
+        ok=false;ttsFail=(e&&e.message)||'error';
+        onlineDeadUntil=Date.now()+5*60*1000;
+        ttsMode='BAWAAN';setSuaraPill();
+      }
+    }else{ttsMode='BAWAAN';setSuaraPill();}
+    if(!ok)await localSpeak(ph);
+  })();
+  await Promise.race([work,new Promise(r=>setTimeout(r,20000))]);
   if(rest.length)setTimeout(()=>speakSeqNow(rest),ph[3]!=null?ph[3]:180);
   else{ttsBusy=false;const n=ttsQueue.shift();if(n)speakSeqNow(n);}
 }
@@ -1524,11 +1541,14 @@ function sfx(name){if(!soundOn||!AC)return;
 function unlockSound(greeting){
   if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)();}catch(_){}}
   if(AC&&AC.state==='suspended')AC.resume();
+  if(!sharedAudio){try{sharedAudio=new Audio();sharedAudio.setAttribute('playsinline','');}catch(_){}}
+  if(sharedAudio){try{sharedAudio.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';const pr=sharedAudio.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(_){}}
+  try{if('speechSynthesis' in window){const u=new SpeechSynthesisUtterance(' ');u.volume=0;u.lang='id-ID';speechSynthesis.speak(u);speechSynthesis.resume();}}catch(_){}
   const first=!soundOn;soundOn=true;
   setSuaraPill();
   if(first&&greeting)greeting(); /* synchronous in tap handler: iOS requirement */
 }
-$('tesSuara').addEventListener('click',()=>{const wasOn=soundOn;unlockSound(()=>{speakSeqNow([['Halo!',1.15,1.02,180],['Suara Miko aktif!',1.1,1.0,220]]);speakTest();});if(wasOn)speakTest();sfx('ding');});
+$('tesSuara').addEventListener('click',()=>{unlockSound();sfx('ding');speakTest();});
 $('modeLive').addEventListener('click',()=>{
   unlockSound(speakGreeting);
   document.body.classList.add('livemode');fitStage();
